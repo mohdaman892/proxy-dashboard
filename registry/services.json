@@ -1,0 +1,28 @@
+[
+  {
+    "id": "users",
+    "name": "Users Service",
+    "type": "spring",
+    "proxy_prefix": "/users",
+    "health": "/users/health",
+    "docs": "/users/docs",
+    "openapi": "/users/openapi.json"
+  },
+  {
+    "id": "orders",
+    "name": "Orders Service",
+    "type": "fastapi",
+    "proxy_prefix": "/orders",
+    "health": "/orders/health",
+    "docs": "/orders/docs",
+    "openapi": "/orders/openapi.json"
+  },
+  {
+    "id": "graphql",
+    "name": "Products GraphQL",
+    "type": "graphql",
+    "proxy_prefix": "/graphql",
+    "health": "/graphql/health",
+    "playground": "/graphql"
+  }
+]

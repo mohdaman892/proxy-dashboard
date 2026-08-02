@@ -1,0 +1,172 @@
+# ==========================================================
+# Envoy Proxy Configuration
+# Single gateway for all backend services
+# ==========================================================
+
+admin:
+  address:
+    socket_address:
+      address: 0.0.0.0
+      port_value: 9901
+
+static_resources:
+  listeners:
+  - name: main_listener
+    address:
+      socket_address:
+        address: 0.0.0.0
+        port_value: 8080
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: ingress_http
+          codec_type: AUTO
+
+          route_config:
+            name: local_route
+
+            virtual_hosts:
+            - name: all_services
+              domains: ["*"]
+
+              # ==========================================================
+              # CORS — allows React (localhost:3000) to call Envoy (localhost:8080).
+              # Envoy's CORS filter intercepts OPTIONS preflight requests
+              # and returns 200 with the correct headers BEFORE routing
+              # to backends (which would otherwise return 405).
+              # ==========================================================
+              cors:
+                allow_origin_string_match:
+                - prefix: "*"
+                allow_methods: "GET, POST, PUT, DELETE, OPTIONS"
+                allow_headers: "content-type, authorization, x-requested-with"
+                max_age: "86400"
+
+              routes:
+
+              # ==========================================================
+              # CONTROL PLANE — FastAPI metadata + health aggregation
+              # No prefix rewrite needed; paths match exactly
+              # ==========================================================
+              - match:
+                  prefix: "/services"
+                route:
+                  cluster: control_plane
+
+              # ==========================================================
+              # USERS SERVICE — Java Spring Boot
+              # Exact /users → returns user list
+              # /users/* → docs, health, openapi, etc.
+              # Strips /users prefix; Spring reads X-Forwarded-Prefix
+              # so Swagger UI generates correct URLs behind the proxy
+              # ==========================================================
+              - match:
+                  path: "/users"
+                route:
+                  cluster: users_java
+                  prefix_rewrite: "/"
+                request_headers_to_add:
+                - header:
+                    key: "X-Forwarded-Prefix"
+                    value: "/users"
+
+              - match:
+                  prefix: "/users/"
+                route:
+                  cluster: users_java
+                  prefix_rewrite: "/"
+                request_headers_to_add:
+                - header:
+                    key: "X-Forwarded-Prefix"
+                    value: "/users"
+
+              # ==========================================================
+              # ORDERS SERVICE — Python FastAPI
+              # Same prefix-stripping pattern as Users.
+              # FastAPI's root_path="/orders" handles Swagger URL rewriting.
+              # ==========================================================
+              - match:
+                  path: "/orders"
+                route:
+                  cluster: orders_python
+                  prefix_rewrite: "/"
+
+              - match:
+                  prefix: "/orders/"
+                route:
+                  cluster: orders_python
+                  prefix_rewrite: "/"
+
+              # ==========================================================
+              # PRODUCTS SERVICE — Apollo GraphQL
+              # No prefix stripping — Apollo Server already listens at /graphql.
+              # Sandbox/Playground is served at the same /graphql path in browser.
+              # /graphql/health is handled by Express before Apollo middleware.
+              # ==========================================================
+              - match:
+                  prefix: "/graphql"
+                route:
+                  cluster: products_graphql
+
+          http_filters:
+          # CORS filter must come BEFORE the router filter
+          - name: envoy.filters.http.cors
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.cors.v3.Cors
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  # ==========================================================
+  # CLUSTERS — backend service addresses (Docker DNS names)
+  # ==========================================================
+  clusters:
+  - name: control_plane
+    type: STRICT_DNS
+    load_assignment:
+      cluster_name: control_plane
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: control-plane
+                port_value: 8000
+
+  - name: users_java
+    type: STRICT_DNS
+    load_assignment:
+      cluster_name: users_java
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: users-java
+                port_value: 8081
+
+  - name: orders_python
+    type: STRICT_DNS
+    load_assignment:
+      cluster_name: orders_python
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: orders-python
+                port_value: 8000
+
+  - name: products_graphql
+    type: STRICT_DNS
+    load_assignment:
+      cluster_name: products_graphql
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: products-graphql
+                port_value: 4000

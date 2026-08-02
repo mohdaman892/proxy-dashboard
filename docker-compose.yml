@@ -1,0 +1,44 @@
+services:
+  # ─── ENVOY GATEWAY ─────────────────────────────────────────
+  # Single entry point for ALL traffic. No backend is exposed directly.
+  envoy:
+    image: envoyproxy/envoy:v1.30-latest
+    volumes:
+      - ./envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
+    ports:
+      - "8080:8080"   # Main gateway
+      - "9901:9901"   # Envoy admin UI
+    depends_on:
+      - control-plane
+      - users-java
+      - orders-python
+      - products-graphql
+
+  # ─── CONTROL PLANE ─────────────────────────────────────────
+  # FastAPI metadata + health aggregation. Does NOT proxy requests.
+  control-plane:
+    build: ./control-plane
+    volumes:
+      - ./registry:/app/registry:ro
+    depends_on:
+      - users-java
+      - orders-python
+      - products-graphql
+
+  # ─── USERS SERVICE (Java Spring Boot) ──────────────────────
+  users-java:
+    build: ./services/users-java
+
+  # ─── ORDERS SERVICE (Python FastAPI) ───────────────────────
+  orders-python:
+    build: ./services/orders-python
+
+  # ─── PRODUCTS SERVICE (Node.js Apollo GraphQL) ─────────────
+  products-graphql:
+    build: ./services/products-graphql
+
+  # ─── FRONTEND (React + Vite) ───────────────────────────────
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
